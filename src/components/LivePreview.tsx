@@ -18,16 +18,26 @@ export default function LivePreview({ html, css, js }: Props) {
     let doc = html;
 
     // Replace stylesheet link with inline styles
-    doc = doc.replace(
-      /<link[^>]+rel=["']stylesheet["'][^>]*>/gi,
-      `<style>\n${css}\n</style>`
-    );
+    const hasCssLink = /<link[^>]+rel=["']stylesheet["'][^>]*>/gi.test(doc);
+    if (hasCssLink) {
+      doc = doc.replace(
+        /<link[^>]+rel=["']stylesheet["'][^>]*>/gi,
+        `<style>\n${css}\n</style>`
+      );
+    } else {
+      doc += `\n<style>\n${css}\n</style>`;
+    }
 
     // Replace script src with inline script
-    doc = doc.replace(
-      /<script[^>]+src=["'][^"']*\.js["'][^>]*><\/script>/gi,
-      `<script>\n${js}\n</script>`
-    );
+    const hasJsScript = /<script[^>]+src=["'][^"']*\.js["'][^>]*><\/script>/gi.test(html);
+    if (hasJsScript) {
+      doc = doc.replace(
+        /<script[^>]+src=["'][^"']*\.js["'][^>]*><\/script>/gi,
+        `<script>\n${js}\n</script>`
+      );
+    } else {
+      doc += `\n<script>\n${js}\n</script>`;
+    }
 
     return doc;
   };
@@ -67,7 +77,7 @@ export default function LivePreview({ html, css, js }: Props) {
         <iframe
           ref={iframeRef}
           className="w-full h-full border-0 bg-white"
-          sandbox="allow-scripts"
+          sandbox="allow-scripts allow-modals"
           title="Live Preview"
         />
       </div>

@@ -15,15 +15,7 @@ interface SlackMessage {
 }
 
 const SLACK_MESSAGES: SlackMessage[] = [
-  {
-    id: "msg-0",
-    author: "Senior Dev (Lead)",
-    avatar: "SD",
-    time: "1 min",
-    text: "Check the z-index in style.css",
-    delayMs: 60_000,
-    relatedFile: "style.css",
-  }
+  // Direct messages temporarily paused
 ];
 
 interface Props {

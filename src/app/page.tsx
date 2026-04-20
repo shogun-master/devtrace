@@ -13,7 +13,7 @@ import {
   LayoutPanelLeft,
 } from "lucide-react";
 import { useTelemetryStore } from "@/store/telemetryStore";
-import { BROKEN_REPO, FILE_ORDER } from "@/data/brokenRepo";
+import { REPOSITORIES } from "@/data/brokenRepo";
 import FileExplorer from "@/components/FileExplorer";
 import SlackPanel from "@/components/SlackPanel";
 import MockTerminal, { TerminalLine } from "@/components/MockTerminal";
@@ -47,12 +47,29 @@ function downloadBlob(blob: Blob, name: string) {
 
 // ---- Component --------------------------------------------------------------
 export default function DevTracePage() {
+  const [activeRepoId, setActiveRepoId] = useState(REPOSITORIES[0].id);
+  const activeRepo = REPOSITORIES.find((r) => r.id === activeRepoId) || REPOSITORIES[0];
+
   // File state
   const [files, setFiles] = useState<Record<string, string>>(() =>
-    Object.fromEntries(Object.entries(BROKEN_REPO).map(([k, v]) => [k, v.content]))
+    Object.fromEntries(Object.entries(activeRepo.files).map(([k, v]) => [k, v.content]))
   );
-  const [activeFile, setActiveFile] = useState("README.md");
+  const [activeFile, setActiveFile] = useState(activeRepo.activeFile);
   const [dirtyFiles, setDirtyFiles] = useState<Set<string>>(new Set());
+
+  const handleRepoChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+    const id = e.target.value;
+    const repo = REPOSITORIES.find((r) => r.id === id)!;
+    setActiveRepoId(id);
+    setFiles(Object.fromEntries(Object.entries(repo.files).map(([k, v]) => [k, v.content])));
+    setActiveFile(repo.activeFile);
+    setDirtyFiles(new Set());
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define
+    setTermLines([
+      { type: "system", text: `devtrace-env v1.0.0 — Switched to ${repo.name}` },
+      { type: "info", text: `Loaded ${repo.fileOrder.length} files.` }
+    ]);
+  }, []);
 
   // Hydration state for Monaco
   const [mounted, setMounted] = useState(false);
@@ -164,37 +181,21 @@ export default function DevTracePage() {
     logEvent({ type: "FILE_SAVE", meta: { file: activeFile, dirty_files: [...dirtyFiles] } });
     setDirtyFiles((d) => { const n = new Set(d); n.delete(activeFile); return n; });
 
-    // Lint-like checks
     const src = files[activeFile] ?? "";
     const ts = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-    if (activeFile === "style.css") {
-      const hasZIndex = /z-index\s*:\s*-/.test(src);
-      const hasTypo = /justify-content\s*:\s*spce/.test(src);
-      if (hasZIndex) addTermLine({ type: "error", text: "style.css: z-index with negative value found (header hidden)", ts });
-      else addTermLine({ type: "success", text: "style.css: z-index looks good ✔", ts });
-      if (hasTypo) addTermLine({ type: "error", text: "style.css: Unknown value for justify-content — typo?", ts });
-      else addTermLine({ type: "success", text: "style.css: Flexbox properties valid ✔", ts });
-    }
+    const validationLines = activeRepo.validateSave(activeFile, src, ts);
+    setTermLines(prev => [...prev, ...validationLines]);
 
-    if (activeFile === "script.js") {
-      const hasWrongId = /getElementById\s*\(\s*['"]msg-btn['"]\s*\)/.test(src) || /getElementById\s*\(\s*['"]btn-submit['"]\s*\)/.test(src);
-      if (hasWrongId) {
-        addTermLine({ type: "error", text: "script.js: Cannot read property 'addEventListener' of null", ts });
+    if (validationLines.some(l => l.type === 'error')) {
         logEvent({
           type: "TEST_RUN",
-          meta: { status: "FAIL", error: "Cannot read property 'addEventListener' of null" }
+          meta: { status: "FAIL", error: "Validator caught syntax error" }
         });
-      }
-      else addTermLine({ type: "success", text: "script.js: Event listener wired correctly ✔", ts });
     }
 
-    if (activeFile === "index.html") {
-      addTermLine({ type: "success", text: "index.html: Markup valid ✔", ts });
-    }
-
-    addTermLine({ type: "info", text: `Saved ${activeFile}`, ts });
-  }, [activeFile, dirtyFiles, files, logEvent]);
+    setTermLines(prev => [...prev, { type: "info", text: `Saved ${activeFile}`, ts }]);
+  }, [activeFile, dirtyFiles, files, logEvent, activeRepo]);
 
   const addTermLine = (line: TerminalLine) => {
     setTermLines((prev) => [...prev, line]);
@@ -251,20 +252,29 @@ export default function DevTracePage() {
     handleFileSelect(file);
   };
 
-  const currentLang = BROKEN_REPO[activeFile]?.language ?? "plaintext";
+  const currentLang = activeRepo.files[activeFile]?.language ?? "plaintext";
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0e0f10] text-slate-200 overflow-hidden font-sans">
       {/* ── Top Bar ── */}
       <header className="h-12 flex items-center gap-3 px-6 bg-[#161819]/80 backdrop-blur-md border-b border-[#2d2f33] flex-shrink-0 z-50 shadow-sm">
         {/* Logo */}
-        <div className="flex items-center gap-2 mr-4">
+        <div className="flex items-center gap-2 mr-4 flex-shrink-0">
           <div className="w-5 h-5 rounded bg-violet-600 flex items-center justify-center">
             <GitBranch size={10} className="text-white" />
           </div>
-          <span className="text-sm font-bold tracking-wider text-slate-100 uppercase">
-            Project: DevTrace Alpha
+          <span className="text-sm font-bold tracking-wider text-slate-100 uppercase mr-3">
+            DevTrace
           </span>
+          <select 
+            value={activeRepoId}
+            onChange={handleRepoChange}
+            className="bg-[#2a2d32] border border-[#3d424b] text-slate-200 text-[11px] rounded-md px-2 py-1 outline-none w-[180px]"
+          >
+            {REPOSITORIES.map(r => (
+              <option key={r.id} value={r.id}>{r.name}</option>
+            ))}
+          </select>
         </div>
 
         {/* Save button */}
@@ -355,7 +365,7 @@ export default function DevTracePage() {
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* File tabs */}
           <div className="flex items-center bg-[#161819] border-b border-[#2d2f33] overflow-x-auto flex-shrink-0">
-            {FILE_ORDER.map((file) => (
+            {activeRepo.fileOrder.map((file) => (
               <button
                 key={file}
                 onClick={() => handleFileSelect(file)}
@@ -377,7 +387,7 @@ export default function DevTracePage() {
           <div className="flex-1 flex overflow-hidden">
             {/* File explorer */}
             <FileExplorer
-              files={FILE_ORDER}
+              files={activeRepo.fileOrder}
               activeFile={activeFile}
               onSelect={handleFileSelect}
               dirtyFiles={dirtyFiles}
